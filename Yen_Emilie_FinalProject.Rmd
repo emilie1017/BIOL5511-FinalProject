@@ -1,0 +1,411 @@
+---
+title: 'BIOL 4511/5511: Final Project'
+author: "Emilie Yen"
+output: 
+  html_document:
+    toc: yes
+    toc_depth: 4
+    toc_float: yes
+    theme: cerulean
+---
+
+# Introduction
+
+-   *Briefly (\~1 paragraph) describe the goal of the study, the experimental design, the unit of observation, and any relevant methods.*
+
+Advanced esophageal squamous cell carcinoma (ESCC) patients treated with camrelizumab plus platinum-based chemotherapy exhibit variable clinical responses, which may be associated with differences in immune repertoire diversity. In immunotherapy, treatment efficacy of combination treatment is closely linked to changes in T-cell diversity and clonal architecture within the tumor microenvironment. Therefore, the goal of this study is to evaluate whether immune repertoire diversity differs between patient treatment response in each cell type, and using the cell type that showed a significant difference, evaluate whether diversity is can predict survival outcomes in ESCC patients who were treated with camrelizumab plus platinum-based chemotherapy.
+
+This study builds upon a larger prospective, multi-center cohort of 96 patients with advanced HER2-negative ESCC, from which a subset of 30 patients with treatment was selected for immune repertoire sequencing (IRS) analysis (15 patients from the non-objective response (non-ORR) group and 15 patients from the ORR group (complete or partial response) were randomly selected). Peripheral blood T and B lymphocytes were isolated from each patient, and using high-throughput sequencing of the complementarity-determining region 3 (CDR3) of T-cell receptor beta chains (TRB) and immunoglobulin heavy chains (IGH), the study characterized T- and B-cell receptor repertoires, with diversity metrics derived from the distribution and abundance of unique clonotypes. Clinical outcome measurements were also assessed alongside the diversity metrics.
+
+Each patient contributed a blood sample so the unit of observation is an individual patient, and the following analyses aims to compare immune repertoire characteristics between responders and non-responders and to assess their association with clinical outcomes using linear models.
+
+<br>
+
+# ANALYSIS 1
+
+## Question & hypotheses
+
+### Biological question
+
+-   *State the **biological question(s)** that this analysis is addressing.*
+
+Does immune repertoire diversity (T-cell and B-cell) differ between patients who achieved an objective response to platinum-based treatment (ORR) and patients who did not?
+
+### Statistical analysis
+
+-   *Describe the **linear model** you will use to address your biological question(s): list the response and explanatory variables in your model, including interactions if applicable.*
+
+To address this question, T-cell and B-cell diversity metrics were analyzed separately to evaluate their associations with treatment response as they represent distinct immune compartments. For the T cell linear model, the TRB normalized Shannon diversity index (Shannon_norm_TRB) is the response variable, and treatment response (Class) as the explanatory variable. For the B cell linear model, the IGH normalized Shannon diversity index (Shannon_norm_IGH) is the response variable, and treatment response as the explanatory variable.
+
+In this dataset, Class= Non-ORR indicates patients who did not achieve an objective response, and Class= ORR indicates patients who did. The Shannon Diversity Index measures the overall complexity of the cell repertoire by combining the number of unique clonotypes (richness) and their relative frequencies (evenness) into a single value, with higher values indicating greater diversity. This is different from the Diversity measurements from the dataset that only measures the number of unique clones.
+
+## Analysis & figure(s)
+
+### Analysis
+
+#### Run the analysis
+
+```{r}
+library(tidyverse)
+library(car)
+library(ggplot2)
+library(emmeans)
+library(DHARMa)
+library(glmmTMB)
+
+#load data
+escc_data <- read.csv("E:/Classes/R class/final_project_dataset.csv")
+
+#set contrasts
+options(contrasts=c("contr.sum", "contr.poly"))
+
+```
+
+```{r}
+#data cleaning
+escc_data1 <- data.frame(
+  Class = factor(escc_data$Class, levels = c(1,2), labels = c("Non-ORR","ORR")),
+  Shannon_norm_TRB = as.numeric(escc_data$Shannon_norm4),
+  Shannon_norm_IGH = as.numeric(escc_data$Shannon_norm5)
+)
+```
+
+T cell linear model and statistical tests:
+
+```{r}
+#T cell diversity model
+mod1_TRB <- lm(Shannon_norm_TRB ~ Class, data = escc_data1)
+
+#stat test
+Anova(mod1_TRB, type=3)
+summary(mod1_TRB) #adjusted R^2
+```
+
+B cell linear model and statistical tests:
+
+```{r}
+#B cell diversity model
+mod1_IGH <- lm(Shannon_norm_IGH ~ Class, data = escc_data1)
+
+#stat test
+Anova(mod1_IGH, type=3)
+summary(mod1_IGH) #adjusted R^2
+```
+
+#### Check assumptions
+
+```{r}
+#FOR TRB NORMALIZED SHANNON DIVERSITY INDEX DATA
+
+# Normality
+#Quantile plot
+plot(mod1_TRB, which = 2) #minor deviations
+
+#Shapiro-Wilk test
+shapiro.test(mod1_TRB$residuals)  #significant p-value, but this is also a small dataset...
+
+# Homogeneity of variance
+plot(mod1_TRB, which=3)  #small slope -> result: minor violation of homoskedasticity assumption 
+```
+
+```{r}
+#FOR IGH NORMALIZED SHANNON DIVERSITY INDEX DATA
+
+# Normality
+#Quantile plot
+  plot(mod1_IGH, which = 2)  #minor deviations
+
+#Shapiro-Wilk test
+shapiro.test(mod1_IGH$residuals)  #insignificant p-value
+
+# Homogeneity of variance (scale-location plot)
+plot(mod1_IGH, which=3)  #small slope -> result: minor violation of homoskedasticity assumption
+
+```
+
+For testing normality, I decided to not plot the histogram since the data is small, which makes it hard to distinguish if the normality assumption is violated. For both TRB and IGH models, QQ plots showed minor deviations from normality. Shapiro–Wilk tests indicated significant deviations for TRB; however, given the small sample size (n=30), the test can be oversensitive, so the models are assumed to be appropriate for normality.
+
+However, the homogeneity of variance tests suggested minor deviations from homoscedasticity. To address the violation, a log transform is used to see if it improves.
+
+***Log transform:***
+
+```{r}
+# LOG TRANSFORM FOR TRB
+mod1_TRB_log <- lm(log(Shannon_norm_TRB) ~ Class, data = escc_data1)
+
+#Quantile plot
+plot(mod1_TRB_log, which = 2) #minor deviations
+
+#Shapiro-Wilk test
+shapiro.test(mod1_TRB_log$residuals)
+
+# Homogeneity of variance
+plot(mod1_TRB_log, which = 3) #looks the same
+
+```
+
+```{r}
+# LOG TRANSFORM FOR IGH
+mod1_IGH_log <- lm(log(Shannon_norm_IGH) ~ Class, data = escc_data1)
+
+#Quantile plot
+plot(mod1_IGH_log, which = 2) #minor deviations
+
+#Shapiro-Wilk test
+shapiro.test(mod1_IGH_log$residuals)
+
+# Homogeneity of variance
+plot(mod1_IGH_log, which = 3) #looks the same
+```
+
+The log transform did not improve heteroscedasticity as the scale-location plot remained unchanged (also unchanged for normality). Therefore, it seems that heteroscedasticity might have been due to the difference in variability between groups rather than the data being skewed, so other transformations would not be able to improve the issue (for example, the square root transform was attempted below, and it only changed the scale, but otherwise exactly the same).
+
+***Square root transform attempt:***
+
+```{r}
+mod1_TRB_sqrt <- lm(sqrt(Shannon_norm_TRB) ~ Class, data = escc_data1)
+
+#Quantile plot
+plot(mod1_TRB_sqrt, which = 2) 
+
+#Shapiro-Wilk test
+shapiro.test(mod1_TRB_sqrt$residuals)
+
+#Scale-location plot
+plot(mod1_TRB_sqrt, which = 3)
+```
+
+```{r}
+mod1_IGH_sqrt <- lm(sqrt(Shannon_norm_IGH) ~ Class, data = escc_data1)
+
+#Quantile plot
+plot(mod1_IGH_sqrt, which = 2) 
+
+#Shapiro-Wilk test
+shapiro.test(mod1_IGH_sqrt$residuals)
+
+#Scale-location plot
+plot(mod1_IGH_sqrt, which = 3)
+```
+
+I did think of converting Class into binary vaules and attempting a binomial GLM, but this approach would address whether diversity predicts treatment response rather than the primary question of comparing diversity between response groups. The binomial model would only make sense if Class is the response variable.
+
+As a result, the original models without transforms are used for the analysis, with the heteroscedasticity limitation noted.
+
+### Figure(s)
+
+```{r}
+#View means
+emm_TRB= emmeans(mod1_TRB, specs="Class")  
+emm_TRB
+
+# TRB boxplot
+ggplot(data=escc_data1, aes(x = Class, y = Shannon_norm_TRB)) +
+  geom_boxplot() +
+  geom_jitter(width=0.1, shape=16, alpha=0.5) +
+
+  labs(
+    title = "T-cell Immune Repertoire Diversity by Treatment Response",
+    x = "Treatment Response",
+    y = "TRB Shannon Diversity Index"
+  ) +
+  theme_classic()
+```
+
+```{r}
+# View means
+emm_IGH= emmeans(mod1_IGH, specs="Class")
+emm_IGH
+
+# IGH boxplot
+ggplot(data=escc_data1, aes(x = Class, y = Shannon_norm_IGH)) +
+  geom_boxplot() +
+  geom_jitter(width=0.1, shape=16, alpha=0.5) +
+  labs(
+    title = "B-cell Immune Repertoire Diversity by Treatment Response",
+    x = "Treatment Response",
+    y = "IGH Shannon Diversity Index"
+  ) +
+  theme_classic()
+```
+
+## Interpretation
+
+From the linear model analysis using ANOVA, it revealed a significant difference for TRB between treatment response groups (p \< 0.01), whereas IGH did not differ significantly. This suggests that T-cell immune repertoire diversity may be associated with treatment response, while B-cell diversity appears to play a less prominent role in this patient cohort.
+
+However, based on the adjusted R\^2 values, only 18.64% of the variance in T-cell diversity is explained by the model for TRB and 5.898% for IGH, indicating that additional factors likely contribute to variability in immune repertoire diversity.
+
+Visualization of the data using boxplots also showed overlap in the distributions of both T-cell and B-cell diversity between groups, which reflects high variability in diversity between patients. Despite the uncertainty in the estimated group means, the TRB plot showed the average T cell diversity is lower in the ORR group compared to non-ORR, while the average B cell diversity is only slightly higher in the ORR group.
+
+Biologically, these findings suggest that patients who respond to camrelizumab plus platinum-based therapy may exhibit a more focused and targeted T-cell immune response, potentially driven by expansion of specific clonotypes. However, the observed variability indicates that T-cell diversity alone may not be sufficient to fully predict treatment response.
+
+With the results, it may seem that the difference in T-cell diversity may be more significant in treatment response compared to B-cell diversity, but it's important to note the heteroscedasticity limitation may affect the accuracy of the results and influence the statistical significance of the observed difference. Nonetheless, I decided to look into whether T-cell diversity can predict other variables relating to survival outcomes for the next analysis.
+
+As Shannon diversity is calculated from the CDR3 sequencing results (from VDJ sequencing) of the cells, there can be other variables that can contribute to the diversity. In this dataset, treatment type (treatment_group) may act as a covariate, as different chemotherapy regimens can influence immune activation, lymphocyte depletion, and clonal expansion, thereby affecting measured diversity. Additionally, several unmeasured biological factors may contribute to variation in Shannon diversity, including tumor antigen burden, tumor immunogenicity, T-cell infiltration, and prior immune history of the patients. These factors may influence both immune repertoire diversity and treatment response, potentially confounding the observed associations.
+
+<br>
+
+# ANALYSIS 2
+
+## Question & hypotheses
+
+### Biological question
+
+-   *State the **biological question(s)** that this analysis is addressing.*
+
+Does T-cell immune repertoire diversity predict progression-free survival (PFS) in advanced ESCC patients after accounting for patient functional status?
+
+### Statistical analysis
+
+-   *Describe the **linear model** you will use to address your biological question(s): list the response and explanatory variables in your model, including interactions if applicable.*
+
+To address this question, I will use a linear regression model with progression free survival time (PFS, measured in hours) as the response variable and T-cell immune repertoire diversity (Shannon_norm_TRB) as the primary explanatory variable.
+
+ECOG performance status was included as a covariate to account for differences in baseline patient health that may influence survival outcomes. ECOG is measured on a scale from 0 to 5, with ECOG=0 indicating a fully active patient and ECOG=5 indicating patient death.
+
+Response variable: PFS_time
+
+Explanatory variables: Shannon_norm_TRB + ECOG
+
+\*Note: It seems ECOG values in this dataset are limited (primarily 0 and 1), so analysis results can be biased.
+
+## Analysis & figure(s)
+
+### Analysis
+
+#### Run the analysis
+
+```{r}
+#set contrasts
+options(contrasts=c("contr.sum", "contr.poly"))
+
+#data cleaning
+escc_data2 <- data.frame(
+  
+  Shannon_norm_TRB = as.numeric(escc_data$Shannon_norm4),
+  PFS_time = as.numeric(escc_data$PFS_time),
+  ECOG = factor(escc_data$ECOG), #categorical
+  treatment_group = factor(escc_data$Treatment_group)
+  
+)
+
+#final linear model used for analysis after addressing assumptions (log transformed)
+mod2 <- lm(log(PFS_time) ~ Shannon_norm_TRB + ECOG, data = escc_data2)
+
+#stat test
+Anova(mod2, type=3) # all have insignificant p-values
+summary(mod2) #adjusted R^2
+
+#none are associated with PFS
+```
+
+#### Check assumptions
+
+The original linear model prior to any transformations:
+
+```{r}
+mod2_original <- lm(PFS_time ~ Shannon_norm_TRB + ECOG, data = escc_data2)
+
+#NORMALITY
+hist(mod2_original$residuals)
+
+#Quantile plot
+plot(mod2_original, which = 2)  # has deviations
+
+#Shapiro-Wilk test
+shapiro.test(mod2_original$residuals)  #significant p-value
+
+#HOMOGENEITY OF VARIANCE 
+plot(mod2_original, which = 3) #heteroscadastic 
+```
+
+The histogram and QQ plot showed deviations from normality, and the Shapiro–Wilk tests confirmed significant deviations based on the significant p-value (p \< 0.05). The homogeneity of variance tests also suggested deviations from homoscedasticity. To address the normality and heteroscedasciticy violations, I used a log transform to see if it improves.
+
+***Log transform:***
+
+```{r}
+mod2_log <- lm(log(PFS_time) ~ Shannon_norm_TRB + ECOG, data = escc_data2)
+
+#NORMALITY
+hist(mod2_log$residuals)
+
+#Quantile plot
+plot(mod2_log, which = 2)  # still has minor deviations, especially at the ends
+
+#Shapiro-Wilk test
+shapiro.test(mod2_log$residuals)  #significant p-value, but seems to be very sensitive due to small sample size
+
+
+#HOMOGENEITY OF VARIANCE 
+plot(mod2_log, which = 3) #still heteroscadastic
+
+```
+
+The log transform didn't fully resolve normality and heteroscedasticity. The histogram showed better normalization, but the QQ plot and Shapiro-Wilk test indicates that it still violates the normality assumption, although it can be due to the small sample size that causes oversensitivity. As for addressing heteroscedasticity, the scale-location plot showed to be only slightly better.
+
+I decided to attempt another transformation. By rounding PFS_time to whole numbers, a Poisson model can then be used.
+
+***Poisson GLM:***
+
+```{r}
+mod2_poisson <- glmmTMB(round(PFS_time) ~ Shannon_norm_TRB + ECOG, family = "poisson",data = escc_data2)
+
+simulateResiduals(mod2_poisson) %>% plot()
+```
+
+Looking at the QQ plot and scale-location plot, the Poisson model didn't resolve the violations, and there are more significant deviations from normality and heteroscedasticity.
+
+Although none of the models used fully addresses normality and heteroscedasticity, the best model out of the ones attempted seems to be the log-transformed model, with the histogram showing better normalization and slightly better with addressing heteroscedasticity from the scale-location plot. Therefore, the log-transformed model was used for the final analysis.
+
+### Figure(s)
+
+```{r}
+# back transformed: exp(log(PFS_time))= PFS_time
+ggplot(escc_data2, aes(x = Shannon_norm_TRB, y = PFS_time, color = ECOG)) +
+  geom_point(size = 2, alpha = 0.7) +
+  geom_smooth(method = "lm") +
+  labs(
+    x = "TRB Shannon Diversity Index",
+    y = "PFS (days)",
+    color = "ECOG"
+  ) +
+  theme_classic()
+```
+
+```{r}
+# view mean PFS for each ECOG group (back transformed)
+emm <- emmeans(mod2, specs = "ECOG", type="response")
+summary(emm)
+
+#additional plot to visualize mean + 95% CLs
+emm_df <- as.data.frame(emm)
+ggplot() +
+  geom_jitter(data = escc_data2, aes(x = ECOG, y = PFS_time), width = 0.08, 
+              alpha =0.5, size = 2) +
+  geom_errorbar(data = emm_df, aes(x = ECOG, ymin = lower.CL, ymax = upper.CL),
+                width = 0.15, linewidth = 0.8) +
+  geom_point(data = emm_df, aes(x = ECOG, y = response),color = "red", size = 3) +
+  
+  labs(
+    title = "PFS time by ECOG Performance Status",
+    x = "ECOG",
+    y = "PFS (days)"
+  ) +
+  theme_classic() + theme(plot.title = element_text(hjust = 0.5, face = "bold"))
+```
+
+## Interpretation
+
+The linear model analysis using ANOVA revealed that neither T- cell diversity nor ECOG performance status were significantly associated with PFS (p \> 0.05 for both predictors). The adjusted R\^2 value was also negative (R\^2= -0.05), indicating that the model explains essentially none of the variability in PFS and performs slightly worse than a null model, reflecting a poor model fit. After controlling for ECOG, T-cell diversity was not a significant predictor of PFS, suggesting that it doesn't independently contribute to variation in survival outcome in this patient cohort.
+
+This is further supported with the visualization, where the data points in the plot are largely scattered around a 0.7 to 0.8 Shannon Diversity Index value, and points for both ECOG groups overlap. It might be expected that healthier patients having longer PFS, and ECOG would have similar TRB diversity and PFS since ECOG= 0 and 1 are mostly fully active patients; however, ECOG=1 appears to have a slightly higher PFS than ECOG=0 as indicated by the regression lines and mean differences (\~5 day difference) ; however, the difference seems small and not statistically significant with the overlapping confidence intervals, which meets the similar TRB diversity expectation. But it's also important to note the imbalance in sample sizes where ECOG=0 has significantly less points compared to ECOG=1, which can contribute to a biased result. Additionally, deviations from normality, heteroscedasticity, and large variability may further limit the reliability of the model estimates.
+
+The approximately parallel regression lines suggests the effect of T cell diversity on PFS is consistent with no clear relationship between them across the ECOG levels, and the vertical separation between the lines indicate the differences in PFS between ECOG levels. However, the wide confidence intervals (especially with ECOG=0) indicate high uncertainty, suggesting that any apparent trend is likely due to random variation rather than a meaningful biological association.
+
+While the previous analysis suggested that treatment response may be influenced by patient T cell diversity, this analysis shows that it doesn't actually support a relationship between diversity and survival outcomes. This may indicate that overall patient T cell diversity after camrelizumab plus platinum-based chemotherapy treatment in this cohort may influence their initial anti-tumor immune response, but it doesn't appear to translate into improved survival outcomes when accounting for clinical factors such as ECOG performance status. This could be due to only looking at similar ECOG levels, but it also highlights the complexity of the anti-tumor immune response, and it would seem that perhaps other factors may be more relevant predictors of PFS rather than the ones chosen.
+
+**Discussion and Limitations**
+
+For the first analysis, I chose diversity as the response variable and ORR as the explanatory variable because I wanted to view if there is a difference in treatment response. If I were to reverse the variables where ORR is the response variable instead, it would make a prediction model to see if the variation in diversity can predict ORR, which would not answer the question on which cell type has a significant difference in treatment response, and the result would be more similar to the second analysis if I were to add Class as a covariate response. However, the prediction model could be done for a future analysis.
+
+Overall, these analysis would give a more solid result if there was a larger sample size. ECOG data was limited, which made it hard to capture the full scope of the analysis. Additionally, the PFS times recorded for each patient in the dataset only ranges around a short period of time (maximum 33 days), so it would be hard to use the data to predict longer-term clinical outcomes. Some patients were also treated with different types of camrelizumab plus platinum-based chemotherapies, so it can be interesting to look into whether treatment regimen affects the variables analyzed for future analysis, although the raw data for it is also limited. Therefore, additional studies and analyses would be needed to concretely conclude these analysis findings.
